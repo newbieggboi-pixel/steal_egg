@@ -1,6 +1,7 @@
 --!strict
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local RemotesFolder = ReplicatedStorage:FindFirstChild("EggRemotes") or Instance.new("Folder")
@@ -25,6 +26,12 @@ local MAX_CARRY_EGGS = 2
 local BASE_WALK_SPEED = 20
 local RESPAWN_DELAY = 4
 
+-- ตั้งค่าระบบ Guard นอนหลับ -> ตื่นเมื่อไข่ถูกขโมย -> วิ่งไล่จับ
+local GUARD_WAKE_RADIUS = 45
+local GUARD_CATCH_RADIUS = 4.2
+local GUARD_CHASE_SPEED = 22
+local GUARD_SLEEP_AFTER_SEC = 7
+
 type CarriedEgg = {
 	TierName: string,
 	Points: number,
@@ -32,11 +39,21 @@ type CarriedEgg = {
 	Color: Color3,
 }
 
+type GuardEntry = {
+	Model: Model,
+	Root: BasePart,
+	HomePos: Vector3,
+	StatusLbl: TextLabel,
+	AwakeUntil: number,
+	TargetPlayer: Player?,
+}
+
 local playerScores: { [Player]: number } = {}
 local playerCarried: { [Player]: { CarriedEgg } } = {}
 local activeEggParts: { [BasePart]: { SpawnPart: BasePart, Points: number, SpeedPenalty: number, TierName: string, Color: Color3 } } = {}
 local spawnOccupied: { [BasePart]: boolean } = {}
 local debounceMap: { [string]: number } = {}
+local guards: { GuardEntry } = {}
 
 local function canTrigger(key: string, cooldown: number): boolean
 	local now = os.clock()
@@ -112,6 +129,82 @@ local function refreshCarryVisualsAndSpeed(player: Player)
 	syncPlayerHUD(player)
 end
 
+local function wakeGuardsForPlayer(thief: Player)
+	local now = os.clock()
+	for _, g in ipairs(guards) do
+		if g.Root and g.Root.Parent then
+			local thiefChar = thief.Character
+			local thiefHrp = thiefChar and thiefChar:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if thiefHrp then
+				local dist = (thiefHrp.Position - g.Root.Position).Magnitude
+				if dist <= GUARD_WAKE_RADIUS or g.AwakeUntil > now then
+					g.AwakeUntil = now + GUARD_SLEEP_AFTER_SEC
+					g.TargetPlayer = thief
+				end
+			end
+		end
+	end
+end
+
+local function createGuardNPC(name: string, spawnPos: Vector3, parentFolder: Instance): GuardEntry
+	local model = Instance.new("Model")
+	model.Name = name
+
+	local root = Instance.new("Part")
+	root.Name = "HumanoidRootPart"
+	root.Size = Vector3.new(3.2, 4.2, 3.2)
+	root.Position = spawnPos
+	root.Anchored = true
+	root.CanCollide = false
+	root.Material = Enum.Material.SmoothPlastic
+	root.Color = Color3.fromRGB(99, 102, 241)
+	root.Parent = model
+
+	local visor = Instance.new("Part")
+	visor.Name = "Visor"
+	visor.Size = Vector3.new(2.2, 0.9, 0.8)
+	visor.Anchored = true
+	visor.CanCollide = false
+	visor.Material = Enum.Material.SmoothPlastic
+	visor.Color = Color3.fromRGB(148, 163, 184)
+	visor.CFrame = root.CFrame * CFrame.new(0, 0.8, -1.35)
+	visor.Parent = model
+
+	local bill = Instance.new("BillboardGui")
+	bill.Name = "GuardStatusGui"
+	bill.Size = UDim2.fromOffset(130, 34)
+	bill.StudsOffset = Vector3.new(0, 3.4, 0)
+	bill.AlwaysOnTop = true
+	bill.Parent = root
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.fromScale(1, 1)
+	lbl.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	lbl.BackgroundTransparency = 0.25
+	lbl.BorderSizePixel = 0
+	lbl.Font = Enum.Font.FredokaOne
+	lbl.TextSize = 14
+	lbl.TextColor3 = Color3.fromRGB(147, 197, 253)
+	lbl.Text = "Zzz... SLEEPING"
+	lbl.Parent = bill
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = lbl
+
+	model.PrimaryPart = root
+	model.Parent = parentFolder
+
+	return {
+		Model = model,
+		Root = root,
+		HomePos = spawnPos,
+		StatusLbl = lbl,
+		AwakeUntil = 0,
+		TargetPlayer = nil,
+	}
+end
+
 local function ensureArenaZones()
 	local safeZone = Workspace:FindFirstChild("SafeZone") :: BasePart?
 	if not safeZone then
@@ -176,6 +269,23 @@ local function ensureArenaZones()
 			hz.Material = Enum.Material.SmoothPlastic
 			hz.Color = Color3.fromRGB(239, 68, 68)
 			hz.Parent = hazardsFolder
+		end
+	end
+
+	local guardsFolder = Workspace:FindFirstChild("Guards") :: Folder?
+	if not guardsFolder then
+		local gf = Instance.new("Folder")
+		gf.Name = "Guards"
+		gf.Parent = Workspace
+		guardsFolder = gf
+
+		local guardSpawns = {
+			Vector3.new(-14, 2.1, -44),
+			Vector3.new(14, 2.1, -44),
+			Vector3.new(0, 2.1, -64),
+		}
+		for idx, gPos in ipairs(guardSpawns) do
+			table.insert(guards, createGuardNPC("EggGuard_" .. tostring(idx), gPos, guardsFolder))
 		end
 	end
 
@@ -244,6 +354,7 @@ local function spawnEggAt(spawnPart: BasePart)
 		activeEggParts[egg] = nil
 		egg:Destroy()
 		refreshCarryVisualsAndSpeed(player)
+		wakeGuardsForPlayer(player)
 
 		task.delay(RESPAWN_DELAY, function()
 			spawnOccupied[spawnPart] = false
@@ -301,7 +412,108 @@ local function hookHazards(hazardsFolder: Folder?, safeZone: BasePart?)
 	end
 end
 
+local function findNearestEggCarrier(fromPos: Vector3): (Player?, BasePart?)
+	local bestPlayer: Player? = nil
+	local bestHrp: BasePart? = nil
+	local bestDist = math.huge
+
+	for plr, list in pairs(playerCarried) do
+		if list and #list > 0 then
+			local char = plr.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if hum and hum.Health > 0 and hrp then
+				local d = (hrp.Position - fromPos).Magnitude
+				if d < bestDist then
+					bestDist = d
+					bestPlayer = plr
+					bestHrp = hrp
+				end
+			end
+		end
+	end
+
+	return bestPlayer, bestHrp
+end
+
 local safeZonePart, spawnFolderPart, hazardsFolderPart = ensureArenaZones()
+
+RunService.Heartbeat:Connect(function(dt: number)
+	local now = os.clock()
+
+	for _, g in ipairs(guards) do
+		local root = g.Root
+		local visor = g.Model:FindFirstChild("Visor") :: BasePart?
+		if root and root.Parent then
+			local targetPlr, targetHrp = findNearestEggCarrier(root.Position)
+			if targetPlr and targetHrp then
+				local distToCarrier = (targetHrp.Position - root.Position).Magnitude
+				if distToCarrier <= GUARD_WAKE_RADIUS then
+					g.AwakeUntil = now + GUARD_SLEEP_AFTER_SEC
+					g.TargetPlayer = targetPlr
+				end
+			end
+
+			if now < g.AwakeUntil and targetPlr and targetHrp then
+				-- ตื่นแล้ว วิ่งไล่ตามผู้ถือไข่
+				g.StatusLbl.Text = "AWAKE! CHASING!"
+				g.StatusLbl.TextColor3 = Color3.fromRGB(254, 202, 202)
+				g.StatusLbl.BackgroundColor3 = Color3.fromRGB(127, 29, 29)
+				root.Color = Color3.fromRGB(239, 68, 68)
+				if visor then
+					visor.Color = Color3.fromRGB(254, 240, 138)
+				end
+
+				local flatTarget = Vector3.new(targetHrp.Position.X, g.HomePos.Y, targetHrp.Position.Z)
+				local toTarget = flatTarget - root.Position
+				local horizDist = Vector3.new(toTarget.X, 0, toTarget.Z).Magnitude
+
+				if horizDist > 0.2 then
+					local stepDist = math.min(horizDist, GUARD_CHASE_SPEED * dt)
+					local nextPos = root.Position + (toTarget.Unit * stepDist)
+					root.CFrame = CFrame.lookAt(nextPos, Vector3.new(flatTarget.X, nextPos.Y, flatTarget.Z))
+				end
+
+				if visor then
+					visor.CFrame = root.CFrame * CFrame.new(0, 0.8, -1.35)
+				end
+
+				if distToCarrier <= GUARD_CATCH_RADIUS then
+					if canTrigger("guard_catch_" .. targetPlr.UserId, 1.0) then
+						dropCarriedEggsAndReset(targetPlr, safeZonePart)
+					end
+				end
+			else
+				-- นอนหลับ หรือเดินกลับจุดเฝ้าเดิม
+				local homeDelta = g.HomePos - root.Position
+				local homeDist = Vector3.new(homeDelta.X, 0, homeDelta.Z).Magnitude
+				if homeDist > 0.3 then
+					local stepBack = math.min(homeDist, (GUARD_CHASE_SPEED * 0.7) * dt)
+					local backPos = root.Position + (homeDelta.Unit * stepBack)
+					root.CFrame = CFrame.lookAt(backPos, Vector3.new(g.HomePos.X, backPos.Y, g.HomePos.Z))
+					if visor then
+						visor.CFrame = root.CFrame * CFrame.new(0, 0.8, -1.35)
+					end
+					g.StatusLbl.Text = "RETURNING..."
+					g.StatusLbl.TextColor3 = Color3.fromRGB(253, 224, 71)
+					g.StatusLbl.BackgroundColor3 = Color3.fromRGB(30, 41, 59)
+				else
+					root.CFrame = CFrame.new(g.HomePos)
+					if visor then
+						visor.CFrame = root.CFrame * CFrame.new(0, 0.8, -1.35)
+					end
+					g.StatusLbl.Text = "Zzz... SLEEPING"
+					g.StatusLbl.TextColor3 = Color3.fromRGB(147, 197, 253)
+					g.StatusLbl.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+					root.Color = Color3.fromRGB(99, 102, 241)
+					if visor then
+						visor.Color = Color3.fromRGB(148, 163, 184)
+					end
+				end
+			end
+		end
+	end
+end)
 
 Players.PlayerAdded:Connect(function(player: Player)
 	playerScores[player] = 0
@@ -334,3 +546,4 @@ for _, pt in ipairs(spawnFolderPart:GetChildren()) do
 		spawnEggAt(pt)
 	end
 end
+
