@@ -206,18 +206,38 @@ local function createGuardNPC(name: string, spawnPos: Vector3, parentFolder: Ins
 end
 
 local function ensureArenaZones()
+	local arenaFloor = Workspace:FindFirstChild("ArenaFloor") :: BasePart?
+	if not arenaFloor then
+		local fl = Instance.new("Part")
+		fl.Name = "ArenaFloor"
+		fl.Size = Vector3.new(120, 4, 140)
+		fl.Position = Vector3.new(0, -2, -35) -- ผิวบนสุดอยู่พอดีที่ Y = 0
+		fl.Anchored = true
+		fl.CanCollide = true
+		fl.Material = Enum.Material.SmoothPlastic
+		fl.Color = Color3.fromRGB(71, 85, 105)
+		fl.Parent = Workspace
+		arenaFloor = fl
+	else
+		arenaFloor.Anchored = true
+		arenaFloor.CanCollide = true
+	end
+
 	local safeZone = Workspace:FindFirstChild("SafeZone") :: BasePart?
 	if not safeZone then
 		local sz = Instance.new("Part")
 		sz.Name = "SafeZone"
-		sz.Size = Vector3.new(16, 1, 16)
+		sz.Size = Vector3.new(18, 1, 18)
 		sz.Position = Vector3.new(0, 0.5, 0)
 		sz.Anchored = true
-		sz.CanCollide = false
+		sz.CanCollide = true
 		sz.Material = Enum.Material.SmoothPlastic
 		sz.Color = Color3.fromRGB(52, 211, 153)
 		sz.Parent = Workspace
 		safeZone = sz
+	else
+		safeZone.Anchored = true
+		safeZone.CanCollide = true
 	end
 
 	local spawnFolder = Workspace:FindFirstChild("SpawnPoints") :: Folder?
@@ -228,10 +248,10 @@ local function ensureArenaZones()
 		spawnFolder = sf
 
 		local offsets = {
-			Vector3.new(0, 1, -35),
-			Vector3.new(-22, 1, -50),
-			Vector3.new(22, 1, -50),
-			Vector3.new(0, 1, -70),
+			Vector3.new(0, 0.5, -35),
+			Vector3.new(-22, 0.5, -50),
+			Vector3.new(22, 0.5, -50),
+			Vector3.new(0, 0.5, -70),
 		}
 		for idx, pos in ipairs(offsets) do
 			local pt = Instance.new("Part")
@@ -370,7 +390,7 @@ local function dropCarriedEggsAndReset(player: Player, safeZone: BasePart?)
 	local char = player.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if hrp and safeZone then
-		hrp.CFrame = safeZone.CFrame * CFrame.new(0, 4, 0)
+		hrp.CFrame = safeZone.CFrame * CFrame.new(0, 4.5, 0)
 	end
 end
 
@@ -432,118 +452,5 @@ local function findNearestEggCarrier(fromPos: Vector3): (Player?, BasePart?)
 			end
 		end
 	end
-
-	return bestPlayer, bestHrp
-end
-
-local safeZonePart, spawnFolderPart, hazardsFolderPart = ensureArenaZones()
-
-RunService.Heartbeat:Connect(function(dt: number)
-	local now = os.clock()
-
-	for _, g in ipairs(guards) do
-		local root = g.Root
-		local visor = g.Model:FindFirstChild("Visor") :: BasePart?
-		if root and root.Parent then
-			local targetPlr, targetHrp = findNearestEggCarrier(root.Position)
-			if targetPlr and targetHrp then
-				local distToCarrier = (targetHrp.Position - root.Position).Magnitude
-				if distToCarrier <= GUARD_WAKE_RADIUS then
-					g.AwakeUntil = now + GUARD_SLEEP_AFTER_SEC
-					g.TargetPlayer = targetPlr
-				end
-			end
-
-			if now < g.AwakeUntil and targetPlr and targetHrp then
-				-- ตื่นแล้ว วิ่งไล่ตามผู้ถือไข่
-				g.StatusLbl.Text = "AWAKE! CHASING!"
-				g.StatusLbl.TextColor3 = Color3.fromRGB(254, 202, 202)
-				g.StatusLbl.BackgroundColor3 = Color3.fromRGB(127, 29, 29)
-				root.Color = Color3.fromRGB(239, 68, 68)
-				if visor then
-					visor.Color = Color3.fromRGB(254, 240, 138)
-				end
-
-				local flatTarget = Vector3.new(targetHrp.Position.X, g.HomePos.Y, targetHrp.Position.Z)
-				local toTarget = flatTarget - root.Position
-				local horizDist = Vector3.new(toTarget.X, 0, toTarget.Z).Magnitude
-
-				if horizDist > 0.2 then
-					local stepDist = math.min(horizDist, GUARD_CHASE_SPEED * dt)
-					local nextPos = root.Position + (toTarget.Unit * stepDist)
-					root.CFrame = CFrame.lookAt(nextPos, Vector3.new(flatTarget.X, nextPos.Y, flatTarget.Z))
-				end
-
-				if visor then
-					visor.CFrame = root.CFrame * CFrame.new(0, 0.8, -1.35)
-				end
-
-				if distToCarrier <= GUARD_CATCH_RADIUS then
-					if canTrigger("guard_catch_" .. targetPlr.UserId, 1.0) then
-						dropCarriedEggsAndReset(targetPlr, safeZonePart)
-					end
-				end
-			else
-				-- นอนหลับ หรือเดินกลับจุดเฝ้าเดิม
-				local homeDelta = g.HomePos - root.Position
-				local homeDist = Vector3.new(homeDelta.X, 0, homeDelta.Z).Magnitude
-				if homeDist > 0.3 then
-					local stepBack = math.min(homeDist, (GUARD_CHASE_SPEED * 0.7) * dt)
-					local backPos = root.Position + (homeDelta.Unit * stepBack)
-					root.CFrame = CFrame.lookAt(backPos, Vector3.new(g.HomePos.X, backPos.Y, g.HomePos.Z))
-					if visor then
-						visor.CFrame = root.CFrame * CFrame.new(0, 0.8, -1.35)
-					end
-					g.StatusLbl.Text = "RETURNING..."
-					g.StatusLbl.TextColor3 = Color3.fromRGB(253, 224, 71)
-					g.StatusLbl.BackgroundColor3 = Color3.fromRGB(30, 41, 59)
-				else
-					root.CFrame = CFrame.new(g.HomePos)
-					if visor then
-						visor.CFrame = root.CFrame * CFrame.new(0, 0.8, -1.35)
-					end
-					g.StatusLbl.Text = "Zzz... SLEEPING"
-					g.StatusLbl.TextColor3 = Color3.fromRGB(147, 197, 253)
-					g.StatusLbl.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
-					root.Color = Color3.fromRGB(99, 102, 241)
-					if visor then
-						visor.Color = Color3.fromRGB(148, 163, 184)
-					end
-				end
-			end
-		end
-	end
-end)
-
-Players.PlayerAdded:Connect(function(player: Player)
-	playerScores[player] = 0
-	playerCarried[player] = {}
-	syncPlayerHUD(player)
-
-	player.CharacterAdded:Connect(function(char: Model)
-		local humanoid = char:WaitForChild("Humanoid", 5) :: Humanoid?
-		if humanoid then
-			humanoid.WalkSpeed = BASE_WALK_SPEED
-		end
-		playerCarried[player] = {}
-		task.defer(function()
-			refreshCarryVisualsAndSpeed(player)
-		end)
-	end)
-end)
-
-Players.PlayerRemoving:Connect(function(player: Player)
-	playerScores[player] = nil
-	playerCarried[player] = nil
-	debounceMap["pickup_" .. player.UserId] = nil
-end)
-
-hookSafeZone(safeZonePart)
-hookHazards(hazardsFolderPart, safeZonePart)
-
-for _, pt in ipairs(spawnFolderPart:GetChildren()) do
-	if pt:IsA("BasePart") then
-		spawnEggAt(pt)
-	end
-end
-
+	
+					
