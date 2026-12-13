@@ -16,9 +16,9 @@ if not EggStateSync then
 end
 
 local EGG_TIERS = {
-	{ Name = "Common Egg", Points = 10, SpeedPenalty = 2, Color = Color3.fromRGB(255, 250, 235), Size = Vector3.new(2.2, 2.8, 2.2) },
-	{ Name = "Gold Egg", Points = 30, SpeedPenalty = 4, Color = Color3.fromRGB(255, 205, 55), Size = Vector3.new(2.5, 3.2, 2.5) },
-	{ Name = "Mythic Egg", Points = 75, SpeedPenalty = 6, Color = Color3.fromRGB(217, 70, 239), Size = Vector3.new(2.8, 3.6, 2.8) },
+	{ Name = "Poke Egg", Points = 10, SpeedPenalty = 2, Color = Color3.fromRGB(255, 245, 225), Size = Vector3.new(2.2, 2.8, 2.2) },
+	{ Name = "Great Poke Egg", Points = 30, SpeedPenalty = 4, Color = Color3.fromRGB(96, 165, 250), Size = Vector3.new(2.5, 3.2, 2.5) },
+	{ Name = "Master Poke Egg", Points = 75, SpeedPenalty = 6, Color = Color3.fromRGB(192, 132, 252), Size = Vector3.new(2.8, 3.6, 2.8) },
 }
 
 local MAX_CARRY_EGGS = 2
@@ -112,6 +112,76 @@ local function refreshCarryVisualsAndSpeed(player: Player)
 	syncPlayerHUD(player)
 end
 
+local function ensureArenaZones()
+	local safeZone = Workspace:FindFirstChild("SafeZone") :: BasePart?
+	if not safeZone then
+		local sz = Instance.new("Part")
+		sz.Name = "SafeZone"
+		sz.Size = Vector3.new(16, 1, 16)
+		sz.Position = Vector3.new(0, 0.5, 0)
+		sz.Anchored = true
+		sz.CanCollide = false
+		sz.Material = Enum.Material.SmoothPlastic
+		sz.Color = Color3.fromRGB(52, 211, 153)
+		sz.Parent = Workspace
+		safeZone = sz
+	end
+
+	local spawnFolder = Workspace:FindFirstChild("SpawnPoints") :: Folder?
+	if not spawnFolder then
+		local sf = Instance.new("Folder")
+		sf.Name = "SpawnPoints"
+		sf.Parent = Workspace
+		spawnFolder = sf
+
+		local offsets = {
+			Vector3.new(0, 1, -35),
+			Vector3.new(-22, 1, -50),
+			Vector3.new(22, 1, -50),
+			Vector3.new(0, 1, -70),
+		}
+		for idx, pos in ipairs(offsets) do
+			local pt = Instance.new("Part")
+			pt.Name = "EggSpawn_" .. tostring(idx)
+			pt.Size = Vector3.new(4, 1, 4)
+			pt.Position = pos
+			pt.Anchored = true
+			pt.CanCollide = false
+			pt.Transparency = 0.5
+			pt.Material = Enum.Material.SmoothPlastic
+			pt.Color = Color3.fromRGB(250, 204, 21)
+			pt.Parent = spawnFolder
+		end
+	end
+
+	local hazardsFolder = Workspace:FindFirstChild("Hazards") :: Folder?
+	if not hazardsFolder then
+		local hf = Instance.new("Folder")
+		hf.Name = "Hazards"
+		hf.Parent = Workspace
+		hazardsFolder = hf
+
+		local hazardOffsets = {
+			Vector3.new(-10, 1, -24),
+			Vector3.new(10, 1, -24),
+			Vector3.new(0, 1, -52),
+		}
+		for idx, pos in ipairs(hazardOffsets) do
+			local hz = Instance.new("Part")
+			hz.Name = "TrapZone_" .. tostring(idx)
+			hz.Size = Vector3.new(8, 2, 8)
+			hz.Position = pos
+			hz.Anchored = true
+			hz.CanCollide = false
+			hz.Material = Enum.Material.SmoothPlastic
+			hz.Color = Color3.fromRGB(239, 68, 68)
+			hz.Parent = hazardsFolder
+		end
+	end
+
+	return safeZone, spawnFolder, hazardsFolder
+end
+
 local function spawnEggAt(spawnPart: BasePart)
 	if not spawnPart or not spawnPart.Parent or spawnOccupied[spawnPart] then
 		return
@@ -182,13 +252,12 @@ local function spawnEggAt(spawnPart: BasePart)
 	end)
 end
 
-local function dropCarriedEggsAndReset(player: Player)
+local function dropCarriedEggsAndReset(player: Player, safeZone: BasePart?)
 	playerCarried[player] = {}
 	refreshCarryVisualsAndSpeed(player)
 
 	local char = player.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
-	local safeZone = Workspace:FindFirstChild("SafeZone") :: BasePart?
 	if hrp and safeZone then
 		hrp.CFrame = safeZone.CFrame * CFrame.new(0, 4, 0)
 	end
@@ -204,8 +273,7 @@ local function deliverCarriedEggs(player: Player)
 	refreshCarryVisualsAndSpeed(player)
 end
 
-local function hookSafeZone()
-	local safeZone = Workspace:FindFirstChild("SafeZone") :: BasePart?
+local function hookSafeZone(safeZone: BasePart?)
 	if not safeZone then return end
 
 	safeZone.Touched:Connect(function(hit: BasePart)
@@ -216,8 +284,7 @@ local function hookSafeZone()
 	end)
 end
 
-local function hookHazards()
-	local hazardsFolder = Workspace:FindFirstChild("Hazards")
+local function hookHazards(hazardsFolder: Folder?, safeZone: BasePart?)
 	if not hazardsFolder then return end
 
 	for _, obj in ipairs(hazardsFolder:GetDescendants()) do
@@ -228,11 +295,13 @@ local function hookHazards()
 				local carried = playerCarried[player]
 				if not carried or #carried == 0 then return end
 				if not canTrigger("hazard_" .. player.UserId, 0.8) then return end
-				dropCarriedEggsAndReset(player)
+				dropCarriedEggsAndReset(player, safeZone)
 			end)
 		end
 	end
 end
+
+local safeZonePart, spawnFolderPart, hazardsFolderPart = ensureArenaZones()
 
 Players.PlayerAdded:Connect(function(player: Player)
 	playerScores[player] = 0
@@ -257,16 +326,11 @@ Players.PlayerRemoving:Connect(function(player: Player)
 	debounceMap["pickup_" .. player.UserId] = nil
 end)
 
-hookSafeZone()
-hookHazards()
+hookSafeZone(safeZonePart)
+hookHazards(hazardsFolderPart, safeZonePart)
 
-local spawnFolder = Workspace:FindFirstChild("SpawnPoints")
-if spawnFolder then
-	for _, pt in ipairs(spawnFolder:GetChildren()) do
-		if pt:IsA("BasePart") then
-			spawnEggAt(pt)
-		end
+for _, pt in ipairs(spawnFolderPart:GetChildren()) do
+	if pt:IsA("BasePart") then
+		spawnEggAt(pt)
 	end
 end
-
-
