@@ -1,0 +1,41 @@
+name: Build and Deploy Roblox Place
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Aftman / Rojo
+        uses: ok-nick/setup-aftman@v0.3.2
+        continue-on-error: true
+
+      - name: Install Rojo via Cargo or Release
+        run: |
+          if ! command -v rojo &> /dev/null; then
+            curl -L https://github.com/rojo-rbx/rojo/releases/download/v7.4.4/rojo-7.4.4-linux-x86_64.zip -o rojo.zip
+            unzip rojo.zip
+            chmod +x rojo
+            sudo mv rojo /usr/local/bin/
+          fi
+
+      - name: Build place file with Rojo
+        run: rojo build default.project.json -o place.rbxl
+
+      - name: Upload to Roblox Open Cloud
+        env:
+          ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+          UNIVERSE_ID: ${{ secrets.UNIVERSE_ID }}
+          PLACE_ID: ${{ secrets.PLACE_ID }}
+        run: |
+          curl -X POST "https://apis.roblox.com/universes/v1/${UNIVERSE_ID}/places/${PLACE_ID}/versions?versionType=Published" \
+            -H "x-api-key: ${ROBLOX_API_KEY}" \
+            -H "Content-Type: application/octet-stream" \
+            --data-binary @place.rbxl
+            
