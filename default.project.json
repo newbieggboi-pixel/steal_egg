@@ -1,0 +1,21 @@
+{
+  "name": "EggRunGame",
+  "tree": {
+    "$className": "DataModel",
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "EggRunServer": {
+        "$path": "src/server/EggRunServer.server.lua"
+      }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "EggRunHUD": {
+          "$path": "src/client/EggRunHUD.client.lua"
+        }
+      }
+    }
+  }
+}
