@@ -1,7 +1,13 @@
 {
-  "name": "EggRunGame",
+  "name": "StealPokemonEgg",
   "tree": {
     "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Shared": {
+        "$path": "src/shared"
+      }
+    },
     "ServerScriptService": {
       "$className": "ServerScriptService",
       "EggRunServer": {
