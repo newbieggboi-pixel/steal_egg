@@ -421,3 +421,4 @@ StateSyncRemote.OnClientEvent:Connect(function(state: any)
 	end
 	dexTitle.Text = "ดัชนีโปเกม่อน (" .. tostring(unlockedCount) .. " / " .. tostring(#GameConfig.POKEMON_ROSTER) .. ")"
 end)
+							
