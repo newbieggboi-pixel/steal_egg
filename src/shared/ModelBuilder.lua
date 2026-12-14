@@ -205,10 +205,10 @@ local function finalizeSubPart(
 	part.Color = color
 	part.Material = material or Enum.Material.SmoothPlastic
 	part.Transparency = transparency or 0
-	part.Anchored = false
+	part.Anchored = true
 	part.CanCollide = false
 	part.CanTouch = false
-	part.CanQuery = false
+	part.CanQuery = true
 	part.Massless = true
 	part.CastShadow = (transparency or 0) < 0.5
 	part.TopSurface = Enum.SurfaceType.Smooth
